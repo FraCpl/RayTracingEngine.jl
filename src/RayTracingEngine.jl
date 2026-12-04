@@ -11,8 +11,6 @@ const EPS_MIN_DIST = 1e-4
 const RAY_SHIFT = 1e-2
 const DEFAULT_NRAYS = 1_000_000
 
-include("math.jl")
-
 export Ray, BBox, SphereModel, intersect!
 include("rtCore.jl")
 

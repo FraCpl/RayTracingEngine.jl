@@ -2,19 +2,12 @@ mutable struct Ray{T}
     origin::Vector{T}   # Ray origin position
     dir::Vector{T}      # Ray direction
     invdir::Vector{T}   # 1/direction
-    tmp1::Vector{T}     # Allocations
-    tmp2::Vector{T}     # Allocations
-    tmp3::Vector{T}     # Allocations
-    tmp4::Vector{T}     # Allocations
     t::T                # Distance to hit
     idxFace::Int64      # ID face hit
     idxSkip::Int64      # ID face to skip when checking for intersections
 end
 
-function Ray(origin::Vector{T}, dir::Vector{T}) where {T}
-    return Ray(origin, normalize(dir), similar(dir), similar(dir), similar(dir), similar(dir), similar(dir), T(Inf), 0, -1)
-end
-
+Ray(origin::Vector{T}, dir::Vector{T}) where {T} = Ray(origin, normalize(dir), similar(dir), T(Inf), 0, -1)
 Ray() = Ray(zeros(Float32, 3), zeros(Float32, 3))
 
 @inline function resetRay!(ray::Ray{T}) where {T}
@@ -40,45 +33,21 @@ end
 
 @inline function intersect!(ray::Ray{X}, tri::GeometryBasics.Triangle{3,X}, idx::Int64) where {X}
     v1, v2, v3 = tri
-    #     intersect!(ray, v1, v2, v3, idx)
-    #     return
-    # end
+    E12 = v2 - v1   # This does not allocate cause vi are SVectors
+    E13 = v3 - v1
+    P = Quats.cross3(ray.dir, E13)
+    detM = Quats.dot3(P, E12)
+    abs(detM) ≤ X(EPS_PARALLEL) && return nothing
 
-    # @inline function intersect!(ray::Ray{X}, v1, v2, v3, idx::Int64) where X
-    E12 = ray.tmp1;
-    E13 = ray.tmp2;
-    P = ray.tmp3
-    @inbounds for i in 1:3
-        E12[i] = v2[i] - v1[i]
-        E13[i] = v3[i] - v1[i]
-    end
-    cross!(P, ray.dir, E13)
-    detM = dot3(P, E12)
-    if abs(detM) ≤ X(EPS_PARALLEL)
-        return nothing
-    end
+    T = ray.origin - v1
+    u = Quats.dot3(P, T) / detM
+    (u < X(ZERO_WITH_TOL) || u > X(ONE_WITH_TOL)) && return nothing
 
-    T = ray.tmp4
-    @inbounds for i in 1:3
-        T[i] = ray.origin[i] - v1[i]
-    end
-    u = dot3(P, T)/detM
-    if u < X(ZERO_WITH_TOL)
-        ;
-        return nothing;
-    end
-    if u > X(ONE_WITH_TOL)
-        ;
-        return nothing;
-    end
+    P = Quats.cross3(T, E12)
+    v = Quats.dot3(P, ray.dir) / detM
+    (v < X(ZERO_WITH_TOL) || u + v > X(ONE_WITH_TOL)) && return nothing
 
-    cross!(P, T, E12)       # Q <- P
-    v = dot3(P, ray.dir)/detM
-    if v < X(ZERO_WITH_TOL) || u + v > X(ONE_WITH_TOL)
-        return nothing
-    end
-
-    t = dot3(E13, P)/detM
+    t = Quats.dot3(E13, P) / detM
     if t > X(EPS_MIN_DIST) && t < ray.t
         ray.t = t
         ray.idxFace = idx
@@ -95,13 +64,8 @@ struct BBox{T}
     maxz::T
 end
 
-@inline function BBox(bmin::Vector{T}, bmax::Vector{T}) where {T}
-    return BBox(bmin[1], bmin[2], bmin[3], bmax[1], bmax[2], bmax[3])
-end
-
-@inline function BBox(model::M) where {M<:GeometryBasics.Mesh}
-    return BBox(model.position)
-end
+@inline BBox(bmin::Vector{T}, bmax::Vector{T}) where {T} = BBox(bmin[1], bmin[2], bmin[3], bmax[1], bmax[2], bmax[3])
+@inline BBox(model::M) where {M<:GeometryBasics.Mesh} = BBox(model.position)
 
 function BBox(vertices)
     bmin = Vector(vertices[1])
@@ -144,7 +108,7 @@ struct SphereModel{T}
 end
 
 @inline function intersect!(ray::Ray{T}, sphere::SphereModel{T}) where {T}
-    c = zero(T);
+    c = zero(T)
     d = zero(T)
     @inbounds for i in 1:3
         # position of ray origin wrt sphere origin
@@ -153,9 +117,7 @@ end
         d += x*x
     end
     δ = c*c - d + sphere.R*sphere.R
-    if δ ≤ 0
-        return nothing
-    end
+    δ ≤ 0 && return nothing
     ρ = - c - √δ
     if 0 < ρ < ray.t
         ray.t = ρ

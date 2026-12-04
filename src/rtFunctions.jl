@@ -29,7 +29,7 @@ function rayTracingHypersonicAero(
     force .*= CpMax*Qdyn
     torque .*= CpMax*Qdyn
     torque .-= posRef × force
-    drag = dot3(force, dvel) .* dvel
+    drag = Quats.dot3(force, dvel) .* dvel
     lift = force - drag
     return drag, lift, torque
 end
