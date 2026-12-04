@@ -1,3 +1,3 @@
 var documenterSearchIndex = {"docs":
-[{"location":"#RayTracingEngine","page":"Home","title":"RayTracingEngine","text":"Documentation for RayTracingEngine.\n\n","category":"section"}]
+[{"category":"section","location":"#RayTracingEngine","page":"Home","text":"Documentation for RayTracingEngine.\n\n","title":"RayTracingEngine"}]
 }
