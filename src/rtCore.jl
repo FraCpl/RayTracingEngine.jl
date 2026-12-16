@@ -9,6 +9,7 @@ end
 
 Ray(origin::Vector{T}, dir::Vector{T}) where {T} = Ray(origin, normalize(dir), similar(dir), T(Inf), 0, -1)
 Ray() = Ray(zeros(Float32, 3), zeros(Float32, 3))
+Base.copy(r::Ray{T}) where {T} = Ray(copy(r.origin), copy(r.dir), copy(r.invdir), r.t, r.idxFace, r.idxSkip)
 
 @inline function resetRay!(ray::Ray{T}) where {T}
     ray.t = T(Inf)

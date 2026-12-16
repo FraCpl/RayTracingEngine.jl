@@ -3,6 +3,7 @@ module RayTracingEngine
 using LinearAlgebra
 using GeometryBasics
 using Quats
+using Base.Threads
 
 const EPS_PARALLEL = 1e-8
 const ZERO_WITH_TOL = -1e-8

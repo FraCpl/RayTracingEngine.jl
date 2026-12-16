@@ -91,10 +91,9 @@ function _build!(nodes, model, tri_indices, start, stop, maxLeafSize, bmin, bmax
     return node_idx
 end
 
-function intersect!(ray::Ray{T}, bvh::BVHModel{T,M}, anyHit=false) where {T,M<:GeometryBasics.Mesh}
+function intersect!(ray::Ray{T}, bvh::BVHModel{T,M}, anyHit=false, stack::Vector{Int}=bvh.stack) where {T,M<:GeometryBasics.Mesh}
     resetRay!(ray)
     invdirRay!(ray)
-    stack = bvh.stack
     empty!(stack)
     push!(stack, 1)     # start at root
     tInf = T(Inf)
