@@ -31,7 +31,6 @@ function rayTracingImage(
     pos_W::Vector{T},               # Position of the sensor in World frame
     q_WS::Vector{T},                # Attitude of the sensor in World frame (zS: boresight)
     dirSun_W::Vector{T},            # Direction of the Sun in World frame (must be unit vector)
-    flipNormal::Bool=false,
 ) where {T}
 
     # Initialize outputs and rays
@@ -41,8 +40,11 @@ function rayTracingImage(
     rayShadow.dir .= dirSun_W
 
     SHDW_SHIFT = T(1.0 + 1e-6)
-    Tone = T(1.0)
     Tzero = T(0.0)
+    R_WS = Quats.q_toDcmCore(q_WS)
+    xS_W = mcol3(R_WS, 1)
+    yS_W = mcol3(R_WS, 2)
+    zS_W = mcol3(R_WS, 3)
 
     @inbounds for i in 1:cam.width, j in 1:cam.height
         # initialize pixel value and depth
@@ -50,10 +52,11 @@ function rayTracingImage(
         cam.depth[j, i] = Tzero
 
         # Compute pixel line of sight direction in Sensor frame
-        dir_S = normalize((cam.fxinv*T(i) + cam.u0inv, cam.fyinv*T(j) + cam.v0inv, Tone))
+        u = cam.fxinv * i + cam.u0inv
+        v = cam.fyinv * j + cam.v0inv
 
         # Compute pixel line of sight direction in World frame
-        ray.dir .= q_transformVector(q_WS, dir_S)
+        ray.dir .= Quats.normalize(u * xS_W + v * yS_W + zS_W)
 
         # Intersect with the scene
         if RayTracingEngine.intersect!(ray, bvh)
@@ -62,10 +65,7 @@ function rayTracingImage(
             cam.depth[j, i] = ray.t
 
             # Compute normal and check for preliminary illumination condition
-            v1, v2, v3 = bvh.model[ray.idxFace]
-            N = Quats.cross3(v2 - v1, v3 - v2)          # Caution, non-unitary norm here!
-
-            flipNormal && (N = -N)
+            N, _, _ = bvh.modelAux[ray.idxFace]
             Quats.dot3(N, dirSun_W) < 0 && continue     # Check: surface normal and light direction shall lie in the same hemisphere
             Quats.dot3(N, cam.ray.dir) > 0 && continue  # Check: surface normal and observer direction shall lie in the same hemisphere
 
@@ -76,17 +76,8 @@ function rayTracingImage(
 
             # Intersect with light
             if !RayTracingEngine.intersect!(rayShadow, bvh, true)
-                # Normalize surface normal
-                N = normalize(N)
-
                 # Compute pixel value (Lambert BRDF)
                 cam.img[j, i] = Quats.dot3(N, dirSun_W)
-
-                # cosi = Quats.dot3(dirSun_W, N)
-                # cosr = -Quats.dot3(cam.ray.dir, N)
-                # α = acos(clamp(-Quats.dot3(cam.ray.dir, dirSun_W), -t1, t1))
-                # β = exp(-α/1.0473)
-                # cam.img[j, i] = T((1.0 - β + β/(cosi + cosr))*cosi)
             end
         end
     end

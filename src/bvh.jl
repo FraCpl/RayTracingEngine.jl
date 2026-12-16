@@ -8,12 +8,21 @@ end
 
 struct BVHModel{T,M<:GeometryBasics.Mesh}
     model::M
+    modelAux::Vector{Triangle{3, T}}
     nodes::Vector{BVHNode{T}}
     tri_indices::Vector{Int}
     stack::Vector{Int}
 end
 
-function buildBvh(model::M; maxLeafSize::Int=4) where {M<:GeometryBasics.Mesh}
+function buildTriAux(tri, flipNormal)
+    v1, v2, v3 = tri
+    e12 = v2 - v1
+    e13 = v3 - v1
+    N = flipNormal ? normalize(cross(e13, e12)) : normalize(cross(e12, e13))
+    return Triangle(N, e12, e13)
+end
+
+function buildBvh(model::M; maxLeafSize::Int=4, flipNormal::Bool=false) where {M<:GeometryBasics.Mesh}
     n = length(model)
 
     # Init
@@ -21,12 +30,22 @@ function buildBvh(model::M; maxLeafSize::Int=4) where {M<:GeometryBasics.Mesh}
     bmin = Vector(model[1][1])      # Just to reduce allocations
     bmax = similar(bmin)            # Just to reduce allocations
 
+    # Compute auxiliary data
+    # This precomputes faces normal and edges to speed up ray tracing at the cost of a higher
+    # memory need to load BVH model.
+    modelAux = [buildTriAux(tri, flipNormal) for tri in model]
+
+    # Compute centroids
+    # This is use for sorting, so 1/3 coefficient does not matter
+    centroids = [v1 + v2 + v3 for (v1, v2, v3) in model]
+
+    # Build BVH
     nodes = BVHNode{eltype(model[1][1])}[]
-    _build!(nodes, model, tri_indices, 1, n, maxLeafSize, bmin, bmax)
-    return BVHModel(model, nodes, tri_indices, Int[])
+    _build!(nodes, model, tri_indices, 1, n, maxLeafSize, bmin, bmax, centroids)
+    return BVHModel(model, modelAux, nodes, tri_indices, Int[])
 end
 
-function _build!(nodes, model, tri_indices, start, stop, maxLeafSize, bmin, bmax)
+function _build!(nodes, model, tri_indices, start, stop, maxLeafSize, bmin, bmax, centroids)
     count = stop - start + 1
 
     # compute bbox for [start:stop]
@@ -35,10 +54,10 @@ function _build!(nodes, model, tri_indices, start, stop, maxLeafSize, bmin, bmax
         bmax[i] = bmin[i]
     end
     for i in start:stop
-        tri = model[tri_indices[i]]
+        v1, v2, v3 = model[tri_indices[i]]
         for j in 1:3
-            bmin[j] = min(bmin[j], tri[1][j], tri[2][j], tri[3][j])
-            bmax[j] = max(bmax[j], tri[1][j], tri[2][j], tri[3][j])
+            bmin[j] = min(bmin[j], v1[j], v2[j], v3[j])
+            bmax[j] = max(bmax[j], v1[j], v2[j], v3[j])
         end
     end
     node_bbox = BBox(bmin, bmax)
@@ -58,17 +77,14 @@ function _build!(nodes, model, tri_indices, start, stop, maxLeafSize, bmin, bmax
     # partition tri_indices[start:stop] by centroid along axis
     mid = (start + stop) >>> 1
     v = view(tri_indices, start:stop)
-    sort!(v; by=i -> begin
-        v1, v2, v3 = model[i]
-        (v1[axis] + v2[axis] + v3[axis]) # * onethird (multiplication by 1/3 not necessary for sorting)
-    end)
+    sort!(v; by=i -> centroids[i][axis])#begin
 
     # push placeholder parent (pre-order)
     push!(nodes, BVHNode(node_bbox, -1, -1, -1, 0))
 
     # build children
-    left = _build!(nodes, model, tri_indices, start, mid, maxLeafSize, bmin, bmax)
-    right = _build!(nodes, model, tri_indices, mid+1, stop, maxLeafSize, bmin, bmax)
+    left = _build!(nodes, model, tri_indices, start, mid, maxLeafSize, bmin, bmax, centroids)
+    right = _build!(nodes, model, tri_indices, mid+1, stop, maxLeafSize, bmin, bmax, centroids)
 
     # overwrite parent with correct child indices
     nodes[node_idx] = BVHNode(node_bbox, left, right, -1, 0)
@@ -92,10 +108,9 @@ function intersect!(ray::Ray{T}, bvh::BVHModel{T,M}, anyHit=false) where {T,M<:G
                     idx = bvh.tri_indices[i]
                     if idx != ray.idxSkip
                         tri = bvh.model[idx]
-                        intersect!(ray, tri, idx)
-                        if anyHit && ray.t < tInf
-                            break
-                        end
+                        triAux = bvh.modelAux[idx]
+                        intersect!(ray, tri, triAux, idx)
+                        anyHit && ray.t < tInf && break
                     end
                 end
             else               # internal

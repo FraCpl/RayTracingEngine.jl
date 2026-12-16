@@ -31,23 +31,23 @@ end
     return nothing
 end
 
-@inline function intersect!(ray::Ray{X}, tri::GeometryBasics.Triangle{3,X}, idx::Int64) where {X}
-    v1, v2, v3 = tri
-    E12 = v2 - v1   # This does not allocate cause vi are SVectors
-    E13 = v3 - v1
+@inline function intersect!(ray::Ray{X}, tri::GeometryBasics.Triangle{3, X}, triAux::GeometryBasics.Triangle{3, X}, idx::Int64) where {X}
+    v1, _, _ = tri
+    _, E12, E13 = triAux
     P = Quats.cross3(ray.dir, E13)
     detM = Quats.dot3(P, E12)
     abs(detM) ≤ X(EPS_PARALLEL) && return nothing
+    invDet = inv(detM)
 
     T = ray.origin - v1
-    u = Quats.dot3(P, T) / detM
+    u = Quats.dot3(P, T) * invDet
     (u < X(ZERO_WITH_TOL) || u > X(ONE_WITH_TOL)) && return nothing
 
     P = Quats.cross3(T, E12)
-    v = Quats.dot3(P, ray.dir) / detM
+    v = Quats.dot3(P, ray.dir) * invDet
     (v < X(ZERO_WITH_TOL) || u + v > X(ONE_WITH_TOL)) && return nothing
 
-    t = Quats.dot3(E13, P) / detM
+    t = Quats.dot3(E13, P) * invDet
     if t > X(EPS_MIN_DIST) && t < ray.t
         ray.t = t
         ray.idxFace = idx
@@ -79,27 +79,30 @@ function BBox(vertices)
     return BBox(bmin, bmax)
 end
 
+@inline fastmin(a, b) = ifelse(a ≤ b, a, b)
+@inline fastmax(a, b) = ifelse(a ≥ b, a, b)
+
 @inline function intersect(ray::Ray{T}, bbox::BBox{T}) where {T}
 
     # X-axis
-    t1 = (bbox.minx - ray.origin[1])*ray.invdir[1]
-    t2 = (bbox.maxx - ray.origin[1])*ray.invdir[1]
-    tmin = min(t1, t2)
-    tmax = max(t1, t2)
+    t1 = (bbox.minx - ray.origin[1]) * ray.invdir[1]
+    t2 = (bbox.maxx - ray.origin[1]) * ray.invdir[1]
+    tmin = fastmin(t1, t2)
+    tmax = fastmax(t1, t2)
 
     # Y-axis
-    t1 = (bbox.miny - ray.origin[2])*ray.invdir[2]
-    t2 = (bbox.maxy - ray.origin[2])*ray.invdir[2]
-    tmin = max(tmin, min(t1, t2))
-    tmax = min(tmax, max(t1, t2))
+    t1 = (bbox.miny - ray.origin[2]) * ray.invdir[2]
+    t2 = (bbox.maxy - ray.origin[2]) * ray.invdir[2]
+    tmin = fastmax(tmin, fastmin(t1, t2))
+    tmax = fastmin(tmax, fastmax(t1, t2))
 
     # Z-axis
-    t1 = (bbox.minz - ray.origin[3])*ray.invdir[3]
-    t2 = (bbox.maxz - ray.origin[3])*ray.invdir[3]
-    tmin = max(tmin, min(t1, t2))
-    tmax = min(tmax, max(t1, t2))
+    t1 = (bbox.minz - ray.origin[3]) * ray.invdir[3]
+    t2 = (bbox.maxz - ray.origin[3]) * ray.invdir[3]
+    tmin = fastmax(tmin, fastmin(t1, t2))
+    tmax = fastmin(tmax, fastmax(t1, t2))
 
-    return tmax ≥ max(tmin, zero(T))
+    return tmax ≥ fastmax(tmin, zero(T))
 end
 
 struct SphereModel{T}

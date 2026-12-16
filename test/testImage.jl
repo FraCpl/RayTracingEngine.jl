@@ -16,7 +16,7 @@ function mainImg()
     N0 = 1024
     Nsup = 5
     N = Nsup*N0
-    bvh = buildBvh(load(objFile); maxLeafSize=4)
+    bvh = buildBvh(load(objFile); flipNormal=false, maxLeafSize=4)
     Kcam = Float32.(camMatrix(N, N, 46.6*π/180))
     cam = RayTracingCamera(N, N, Kcam)
 
